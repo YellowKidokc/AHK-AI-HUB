@@ -10,7 +10,7 @@
 ;   Ctrl+Alt+Z    = Prompt Menu (select text first)
 ;   Ctrl+Space    = Smart Fix (select all, fix grammar/spelling/coherence)
 ;   Ctrl+Alt+G    = Show/Hide GUI
-;   Ctrl+Alt+A    = Quick AI Chat with selected text
+;   Ctrl+Alt+A    = Quick Prompt Menu (select text, pick action near mouse)
 ;   Alt+H         = Dictation mic toggle (Win+H)
 ;   Ctrl+Alt+T    = Toggle Always On Top
 ;   Ctrl+Alt+Y    = Toggle Remember Position
@@ -24,7 +24,7 @@ global DARK_CTRL := "252525"      ; Control background
 global DARK_BORDER := "333333"    ; Border color
 global DARK_TEXT := "CCCCCC"      ; Slightly darker text (easier on eyes)
 global DARK_ACCENT := "3d5afe"    ; Accent color
-global INPUT_BG := "E6E6E6"       ; Slightly darker than white for input fields
+global INPUT_BG := "2D2D2D"       ; Dark input field background for visibility
 
 ; ---------- CONFIG & STATE ----------
 global CFG_DIR := A_ScriptDir "\config"
@@ -33,6 +33,7 @@ global HOTSTR_FILE := CFG_DIR "\hotstrings.sav"
 global DATA_FILE := CFG_DIR "\storage.json"
 global CONFIG_FILE := CFG_DIR "\settings.ini"
 global PROMPTS_FILE := CFG_DIR "\prompts.json"
+global BACKUP_DIR := CFG_DIR "\backups"
 
 global gItems := []               ; unified hotkey/hotstring list
 global gHKMap := Map()            ; hotkey -> item mapping
@@ -277,7 +278,7 @@ SaveMarkdownAuto() {
         SetTimer(() => ToolTip(), -1500)
         return
     }
-    baseDir := A_UserProfile "\Downloads"
+    baseDir := EnvGet("USERPROFILE") "\Downloads"
     if !DirExist(baseDir)
         baseDir := A_ScriptDir
     path := MakeMarkdownPath(text, baseDir)
@@ -294,7 +295,7 @@ SaveMarkdownAs() {
         SetTimer(() => ToolTip(), -1500)
         return
     }
-    baseDir := A_UserProfile "\Downloads"
+    baseDir := EnvGet("USERPROFILE") "\Downloads"
     if !DirExist(baseDir)
         baseDir := A_ScriptDir
     defaultName := MakeSafeFilename(text) ".md"
@@ -385,6 +386,7 @@ BuildShortcutsTab() {
     gShell.libraryLV.OnEvent("Click", LV_OnClick)
     gShell.libraryLV.OnEvent("DoubleClick", LV_OnDoubleClick)
     ApplyDarkTheme(gShell.libraryLV)
+    ApplyInputTheme(gShell.libraryLV)
 
     UI_SwitchType()
     UI_Populate()
@@ -653,12 +655,13 @@ BuildPromptsTab() {
 
     gShell.promptStatusTxt := gShell.gui.Add("Text", "xm+15 y+20 w400 c888888", "")
 
-    gShell.gui.Add("Text", "x440 ym+45 c" DARK_TEXT, "Your Prompts (Ctrl+Alt+Z menu & /slash commands)")
-    gShell.promptsLV := gShell.gui.Add("ListView", "x440 y+8 w520 h420 -Multi +Grid",
-        ["#", "Menu Name", "Shortcut", "Prompt Preview", "Options"])
+    gShell.gui.Add("Text", "x440 ym+45 c" DARK_TEXT, "Your Prompts (Ctrl+Alt+Z / Ctrl+Alt+A menus)")
+    gShell.promptsLV := gShell.gui.Add("ListView", "x440 y+8 w530 h440 -Multi +Grid VScroll",
+        ["#", "Menu Name", "Shortcut", "Prompt Preview"])
     gShell.promptsLV.OnEvent("Click", PromptLV_OnClick)
     gShell.promptsLV.OnEvent("DoubleClick", PromptLV_OnDoubleClick)
     ApplyDarkTheme(gShell.promptsLV)
+    ApplyInputTheme(gShell.promptsLV)
 
     RefreshPromptsLV()
 }
@@ -764,24 +767,16 @@ RefreshPromptsLV() {
     global gShell, gPrompts
     gShell.promptsLV.Delete()
     for i, p in gPrompts {
-        preview := StrReplace(SubStr(p.template, 1, 35), "`n", " ")
-        if StrLen(p.template) > 35
+        preview := StrReplace(SubStr(p.template, 1, 80), "`n", " ")
+        if StrLen(p.template) > 80
             preview .= "..."
         shortcut := p.HasProp("shortcut") && p.shortcut != "" ? "/" p.shortcut : ""
-        opts := ""
-        if p.HasProp("replace") && p.replace
-            opts .= "Replace "
-        if p.HasProp("popup") && p.popup
-            opts .= "Popup"
-        if opts = ""
-            opts := "Replace"
-        gShell.promptsLV.Add("", i, p.name, shortcut, preview, opts)
+        gShell.promptsLV.Add("", i, p.name, shortcut, preview)
     }
     gShell.promptsLV.ModifyCol(1, 30)
-    gShell.promptsLV.ModifyCol(2, 120)
+    gShell.promptsLV.ModifyCol(2, 130)
     gShell.promptsLV.ModifyCol(3, 70)
-    gShell.promptsLV.ModifyCol(4, 200)
-    gShell.promptsLV.ModifyCol(5, 80)
+    gShell.promptsLV.ModifyCol(4, 290)
 }
 
 PromptLV_OnClick(lv, row) {
@@ -958,7 +953,7 @@ BuildAIChatTab() {
         "  Ctrl+Alt+Z = PROMPT MENU (select text first)`n" .
         "  Ctrl+Space = Smart Fix (selects all, fixes everything)`n" .
         "  Ctrl+Alt+G = Show/Hide this window`n" .
-        "  Ctrl+Alt+A = Quick chat with selected text`n`n" .
+        "  Ctrl+Alt+A = Quick Prompt Menu (select text, pick action)`n`n" .
         "---------------------------------------`n")
     ApplyDarkTheme(gShell.chatDisplay)
     ApplyInputTheme(gShell.chatDisplay)
@@ -1083,6 +1078,7 @@ BuildDataTab() {
         ["Category", "Name", "Value", "Tags"])
     gShell.dataLV.OnEvent("DoubleClick", CopyDataValue)
     ApplyDarkTheme(gShell.dataLV)
+    ApplyInputTheme(gShell.dataLV)
 
     gShell.btnCopyData := gShell.gui.Add("Button", "x420 y+10 w80", "Copy")
     gShell.btnCopyData.OnEvent("Click", (*) => CopySelectedData())
@@ -1246,7 +1242,7 @@ BuildSettingsTab() {
     gShell.gui.Add("Text", "xm+15 y+15 c888888", "Ctrl+Alt+Z         PROMPT MENU (select text, pick action)")
     gShell.gui.Add("Text", "xm+15 y+8 c888888", "Ctrl+Space         Smart Fix (select all, fix everything)")
     gShell.gui.Add("Text", "xm+15 y+8 c888888", "Ctrl+Alt+G         Show/Hide AI-HUB window")
-    gShell.gui.Add("Text", "xm+15 y+8 c888888", "Ctrl+Alt+A         Quick AI Chat (with selected text)")
+    gShell.gui.Add("Text", "xm+15 y+8 c888888", "Ctrl+Alt+A         Quick Prompt Menu (select text, pick action)")
     gShell.gui.Add("Text", "xm+15 y+8 c888888", "Alt+H              Toggle Dictation (Win+H)")
     gShell.gui.Add("Text", "xm+15 y+8 c888888", "Ctrl+Alt+T         Toggle Always On Top")
     gShell.gui.Add("Text", "xm+15 y+8 c888888", "Ctrl+Alt+Y         Toggle Remember Position")
@@ -1254,7 +1250,18 @@ BuildSettingsTab() {
     gShell.gui.Add("Text", "xm+15 y+8 c888888", "Ctrl+Shift+W       Save selection as Markdown (Save As)")
     gShell.gui.Add("Text", "xm+15 y+15 c888888", "Ctrl+Z             Undo after any AI action")
 
-    gShell.gui.Add("Text", "xm+15 y+40 cFF6666", "Danger Zone")
+    gShell.gui.Add("Text", "xm+15 y+30 c" DARK_TEXT, "Backup && Restore")
+    gShell.gui.Add("Text", "xm+15 y+8 c888888", "Save all your settings, prompts, hotkeys, and data before making changes")
+
+    gShell.btnBackup := gShell.gui.Add("Button", "xm+15 y+10 w150", "Create Backup")
+    gShell.btnBackup.OnEvent("Click", (*) => BackupAllConfig())
+    ApplyDarkTheme(gShell.btnBackup)
+
+    gShell.btnRestore := gShell.gui.Add("Button", "x+10 w150", "Restore from Backup")
+    gShell.btnRestore.OnEvent("Click", (*) => RestoreConfig())
+    ApplyDarkTheme(gShell.btnRestore)
+
+    gShell.gui.Add("Text", "xm+15 y+30 cFF6666", "Danger Zone")
     gShell.btnClearHotkeys := gShell.gui.Add("Button", "xm+15 y+15 w150", "Clear All Hotkeys")
     gShell.btnClearHotkeys.OnEvent("Click", (*) => ClearAllHotkeys())
     ApplyDarkTheme(gShell.btnClearHotkeys)
@@ -1346,6 +1353,79 @@ ClearAllPrompts(*) {
         RefreshPromptsLV()
         ClearPromptEditor()
     }
+}
+
+; ============================================================
+; BACKUP & RESTORE
+; ============================================================
+
+BackupAllConfig(*) {
+    global CFG_DIR, BACKUP_DIR, HOTKEY_FILE, HOTSTR_FILE, DATA_FILE, CONFIG_FILE, PROMPTS_FILE
+
+    if !DirExist(BACKUP_DIR)
+        DirCreate(BACKUP_DIR)
+
+    ts := FormatTime(A_Now, "yyyy-MM-dd_HH-mm-ss")
+    backupPath := BACKUP_DIR "\" ts
+    DirCreate(backupPath)
+
+    count := 0
+    for f in [HOTKEY_FILE, HOTSTR_FILE, DATA_FILE, CONFIG_FILE, PROMPTS_FILE] {
+        if FileExist(f) {
+            try {
+                FileCopy(f, backupPath "\", true)
+                count++
+            }
+        }
+    }
+
+    MsgBox(count " files backed up to:`n" backupPath, "Backup Complete", "Iconi")
+}
+
+RestoreConfig(*) {
+    global BACKUP_DIR, CFG_DIR
+
+    if !DirExist(BACKUP_DIR) {
+        MsgBox("No backups found. Create a backup first.", "Restore", "Icon!")
+        return
+    }
+
+    ; Check if any backup folders exist
+    hasBackups := false
+    Loop Files, BACKUP_DIR "\*", "D"
+        hasBackups := true
+    if !hasBackups {
+        MsgBox("No backups found. Create a backup first.", "Restore", "Icon!")
+        return
+    }
+
+    selectedFolder := DirSelect(BACKUP_DIR, 0, "Select Backup Folder to Restore")
+    if !selectedFolder
+        return
+
+    ; Verify it has files
+    hasFiles := false
+    Loop Files, selectedFolder "\*.*"
+        hasFiles := true
+    if !hasFiles {
+        MsgBox("Selected folder is empty.", "Restore", "Icon!")
+        return
+    }
+
+    if MsgBox("Restore from:`n" selectedFolder "`n`nThis will overwrite your current settings.`nContinue?", "Confirm Restore", "YesNo Icon!") != "Yes"
+        return
+
+    count := 0
+    Loop Files, selectedFolder "\*.*" {
+        try {
+            FileCopy(A_LoopFileFullPath, CFG_DIR "\", true)
+            count++
+        }
+    }
+
+    result := MsgBox("Restored " count " files.`nReload the app now to apply changes?", "Restore Complete", "YesNo Iconi")
+    if result = "Yes"
+        Reload()
 }
 
 ; ============================================================
@@ -1701,22 +1781,43 @@ OnGuiResize(thisGui, minMax, width, height) {
 }
 
 ^!a:: {
-    global gShell
+    global gShell, gPrompts, gSelectedText
+
     oldClip := A_Clipboard
     A_Clipboard := ""
     Send("^c")
+
     if !ClipWait(1) {
         A_Clipboard := oldClip
-        ShowGui()
-        gShell.tabs.Value := 3
+        ToolTip("Select some text first!")
+        SetTimer(() => ToolTip(), -1500)
         return
     }
-    selectedText := A_Clipboard
+
+    gSelectedText := A_Clipboard
     A_Clipboard := oldClip
-    ShowGui()
-    gShell.tabs.Value := 3
-    gShell.chatInput.Value := selectedText
-    gShell.chatInput.Focus()
+
+    actionMenu := Menu()
+
+    if gPrompts.Length > 0 {
+        for i, p in gPrompts {
+            num := (i <= 9) ? "&" i " " : (i = 10) ? "&0 " : ""
+            actionMenu.Add(num . p.name, RunPromptFromMenu.Bind(i))
+        }
+    } else {
+        actionMenu.Add("&1 Fix Grammar", (*) => ProcessWithPrompt("Fix all grammar, spelling, and punctuation. Return ONLY the corrected text:", true, false))
+        actionMenu.Add("&2 Summarize", (*) => ProcessWithPrompt("Summarize this concisely:", true, false))
+        actionMenu.Add("&3 Explain", (*) => ProcessWithPrompt("Explain this in simple terms:", false, true))
+        actionMenu.Add("&4 Professional", (*) => ProcessWithPrompt("Rewrite in a professional tone:", true, false))
+    }
+
+    actionMenu.Add()
+    actionMenu.Add("Open AI Chat...", (*) => (ShowGui(), gShell.tabs.Value := 3))
+    actionMenu.Add("Edit Prompts...", (*) => (ShowGui(), gShell.tabs.Value := 2))
+
+    CoordMode("Menu", "Screen")
+    MouseGetPos(&mx, &my)
+    actionMenu.Show(mx, my - 10)
 }
 
 ; Ctrl+Alt+Z = Prompt Menu
